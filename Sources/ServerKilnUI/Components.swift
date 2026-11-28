@@ -310,6 +310,37 @@ public struct HostMiniBars: View {
 }
 
 
+// MARK: - Network
+
+private struct CountsLANTrafficKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+public extension EnvironmentValues {
+    /// Whether network rates include private-network (LAN) traffic.
+    var countsLANTraffic: Bool {
+        get { self[CountsLANTrafficKey.self] }
+        set { self[CountsLANTrafficKey.self] = newValue }
+    }
+}
+
+/// Network wording shared by the Mac and iPhone settings.
+public enum NetworkCopy {
+    /// `UserDefaults` key of the "count LAN traffic" setting on both apps.
+    public static let countLANKey = "countLANTraffic"
+
+    public static var lanInfo: String {
+        String(appLocalized: "关闭时网速只算公网：连向私有地址（10.x、172.16–31.x、192.168.x、100.64.x、IPv6 fc00::/7 等，常见如挂载的 NAS、集群内网）的流量，以及只通往这些网段的网卡（如单独的存储网）都不计入。")
+            + "\n\n" + String(appLocalized: "打开后网速包含内网，详情中公网、内网分两行显示。无法判断的流量按公网计。")
+    }
+
+    public static var processInfo: String {
+        String(appLocalized: "按 TCP 连接统计，两次刷新之间的平均速率。UDP、刷新间隙里开了又关的短连接、容器网络里的进程统计不到。")
+            + "\n\n" + String(appLocalized: "看不到所属进程的连接（内核挂载的 NFS / SMB，非 root 登录时其他用户的进程）按服务端口合并显示。")
+    }
+}
+
+
 // MARK: - Controls
 
 /// ⓘ that reveals details on click / tap, so rows stay one line instead of
@@ -551,6 +582,7 @@ public struct GPURow: View {
 
 public struct SystemGrid: View {
     public var sys: SystemStat
+    @Environment(\.countsLANTraffic) private var countsLAN
 
     public init(sys: SystemStat) { self.sys = sys }
 
@@ -559,10 +591,11 @@ public struct SystemGrid: View {
             row("CPU", Format.percent(sys.cpuUsage) + (sys.cpuCores.map { String(appLocalized: " · \($0) 核") } ?? ""), fraction: sys.cpuUsage)
             row(String(appLocalized: "内存"), "\(Format.kb(sys.memTotalKB.flatMap { t in sys.memAvailableKB.map { t - $0 } })) / \(Format.kb(sys.memTotalKB))", fraction: sys.memFraction)
             row(String(appLocalized: "磁盘 /"), "\(Format.kb(sys.diskUsedKB)) / \(Format.kb(sys.diskTotalKB))", fraction: sys.diskFraction)
-            HStack {
-                Text("网络").foregroundStyle(.secondary).frame(width: 52, alignment: .leading)
-                Text("↓ \(Format.rate(sys.netRxRate))/s   ↑ \(Format.rate(sys.netTxRate))/s")
-                Spacer()
+            if sys.netLANRxRate != nil {
+                netRow(String(appLocalized: "公网"), sys.netRates(includingLAN: false))
+                if countsLAN { netRow(String(appLocalized: "内网"), (sys.netLANRxRate, sys.netLANTxRate)) }
+            } else {
+                netRow(String(appLocalized: "网络"), (sys.netRxRate, sys.netTxRate))
             }
             HStack {
                 Text("负载").foregroundStyle(.secondary).frame(width: 52, alignment: .leading)
@@ -578,6 +611,14 @@ public struct SystemGrid: View {
         }
         .font(.caption2.monospacedDigit())
         .lineLimit(1)
+    }
+
+    private func netRow(_ title: String, _ rate: (rx: Double?, tx: Double?)) -> some View {
+        HStack {
+            Text(title).foregroundStyle(.secondary).frame(width: 52, alignment: .leading)
+            Text("↓ \(Format.rate(rate.rx))/s   ↑ \(Format.rate(rate.tx))/s")
+            Spacer()
+        }
     }
 
     private func row(_ title: String, _ value: String, fraction: Double?) -> some View {
@@ -794,29 +835,55 @@ struct JobRow: View {
     }
 }
 
-/// Top processes by CPU or memory (CPU servers, or containers where the GPU
-/// can't see its processes).
+/// Top processes by CPU, memory or network (CPU servers, or containers
+/// where the GPU can't see its processes).
 public struct ProcessSection: View {
+    public enum Sort: Hashable { case cpu, memory, network }
+
     public var processes: [GPUTask]
     public var memTotalKB: Double?
     /// `ps` reports 100% per core; meters are relative to the whole host.
     public var cores: Int?
+    /// Host network figures; enables the network tab when processes carry rates.
+    public var system: SystemStat?
     private var initiallyExpandedProcess: Bool
-    @State private var byMemory = false
+    @Environment(\.countsLANTraffic) private var countsLAN
+    @State private var sort = Sort.cpu
     @State private var expanded = true
 
-    public init(processes: [GPUTask], memTotalKB: Double?, cores: Int? = nil, initiallyExpandedProcess: Bool = false) {
+    public init(processes: [GPUTask], memTotalKB: Double?, cores: Int? = nil, system: SystemStat? = nil,
+                initialSort: Sort = .cpu, initiallyExpandedProcess: Bool = false) {
+        _sort = State(initialValue: initialSort)
         self.initiallyExpandedProcess = initiallyExpandedProcess
         self.processes = processes
         self.memTotalKB = memTotalKB
         self.cores = cores
+        self.system = system
+    }
+
+    private var hasNetwork: Bool { system?.hasProcessNetwork ?? false }
+
+    private func netTotal(_ p: GPUTask) -> Double {
+        p.netRates(includingLAN: countsLAN).map { $0.rx + $0.tx } ?? 0
     }
 
     public var body: some View {
-        let sorted = processes.sorted {
-            byMemory ? ($0.rssKB ?? 0) > ($1.rssKB ?? 0) : ($0.cpuPercent ?? 0) > ($1.cpuPercent ?? 0)
-        }.prefix(6)
-        VStack(alignment: .leading, spacing: 7) {
+        let sort = hasNetwork || self.sort != .network ? self.sort : .cpu
+        let sorted: [GPUTask] = switch sort {
+        case .cpu: processes.filter { !$0.isNetworkGroup }.sorted { ($0.cpuPercent ?? 0) > ($1.cpuPercent ?? 0) }
+        case .memory: processes.filter { !$0.isNetworkGroup }.sorted { ($0.rssKB ?? 0) > ($1.rssKB ?? 0) }
+        case .network: processes.filter { netTotal($0) > 0 }.sorted { netTotal($0) > netTotal($1) }
+        }
+        let shown = Array(sorted.prefix(6))
+        // Meters show each process's share of the host's displayed traffic.
+        let hostNet = system.map { s in
+            let r = s.netRates(includingLAN: countsLAN)
+            return (r.rx ?? 0) + (r.tx ?? 0)
+        } ?? 0
+        let netScale = max(hostNet, shown.map(netTotal).max() ?? 0)
+        var options: [(Sort, String)] = [(.cpu, "CPU"), (.memory, String(appLocalized: "内存"))]
+        if hasNetwork { options.append((.network, String(appLocalized: "网络"))) }
+        return VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 4) {
                 Button {
                     withAnimation(.snappy(duration: 0.18)) { expanded.toggle() }
@@ -831,16 +898,26 @@ public struct ProcessSection: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                if expanded && sort == .network {
+                    InfoButton(text: NetworkCopy.processInfo, size: 10)
+                }
                 Spacer()
                 if expanded {
-                    PillPicker(selection: $byMemory, options: [(false, "CPU"), (true, String(appLocalized: "内存"))])
+                    PillPicker(selection: $sort, options: options)
                         .scaleEffect(0.85, anchor: .trailing)
                 }
             }
             if expanded {
                 VStack(spacing: 3) {
-                    ForEach(Array(sorted)) { p in
-                        ProcessRow(expanded: initiallyExpandedProcess && p.id == sorted.first?.id, process: p, byMemory: byMemory, memTotalKB: memTotalKB, cores: cores)
+                    ForEach(shown) { p in
+                        ProcessRow(expanded: initiallyExpandedProcess && p.id == shown.first?.id, process: p, sort: sort,
+                                   memTotalKB: memTotalKB, cores: cores, netScale: netScale)
+                    }
+                    if shown.isEmpty && sort == .network {
+                        Text("暂无网络流量")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
@@ -851,31 +928,66 @@ public struct ProcessSection: View {
 struct ProcessRow: View {
     @State var expanded = false
     var process: GPUTask
-    var byMemory: Bool
+    var sort: ProcessSection.Sort
     var memTotalKB: Double?
     var cores: Int?
+    /// Bytes/second that fills the network meter.
+    var netScale: Double = 0
+    @Environment(\.countsLANTraffic) private var countsLAN
 
     var body: some View {
         let cpu = (process.cpuPercent ?? 0) / 100 / Double(max(1, cores ?? 1))
         let mem = memTotalKB.map { (process.rssKB ?? 0) / max(1, $0) } ?? 0
+        let net = process.netRates(includingLAN: countsLAN)
+        let netShare = netScale > 0 ? min(1, ((net?.rx ?? 0) + (net?.tx ?? 0)) / netScale) : 0
         VStack(alignment: .leading, spacing: 6) {
             Button { expanded.toggle() } label: {
                 HStack(spacing: 8) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.system(size: 8))
-                    Text(LastJobSection.short(process.command))
+                    if sort == .network {
+                        // `python train.py → huggingface.co`: who, and with whom.
+                        let peer = process.shownPeers(includingLAN: countsLAN).first
+                        HStack(spacing: 4) {
+                            // The program keeps its width up to 120 pt; the peer gets the rest.
+                            let name = Self.programName(process)
+                            Text(name)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .frame(width: min(120, Self.monospacedWidth(name)), alignment: .leading)
+                            if let peer {
+                                Text((peer.inbound ? "← " : "→ ") + peer.name)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
                         .font(.system(size: 10.5, design: .monospaced))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .help(process.command)
-                    Text(process.user).font(.system(size: 9.5)).foregroundStyle(.tertiary).lineLimit(1).frame(width: 44, alignment: .trailing)
+                        .help(process.command + (peer.map { "\n" + ($0.inbound ? "← " : "→ ") + $0.name } ?? ""))
+                    } else {
+                        Text(process.isNetworkGroup ? process.command : LastJobSection.short(process.command))
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .help(process.command)
+                    }
+                    if sort != .network {
+                        Text(process.user).font(.system(size: 9.5)).foregroundStyle(.tertiary).lineLimit(1).frame(width: 44, alignment: .trailing)
+                    }
                     // The sort key gets the meter; the other value is plain text.
-                    if byMemory {
+                    switch sort {
+                    case .network:
+                        Meter(fraction: netShare, color: Theme.heat(netShare), height: 4).frame(width: 40)
+                        Text("↓" + Format.rate(net?.rx)).lineLimit(1).minimumScaleFactor(0.75).frame(width: 44, alignment: .trailing)
+                        Text("↑" + Format.rate(net?.tx)).lineLimit(1).minimumScaleFactor(0.75).frame(width: 44, alignment: .trailing)
+                            .foregroundStyle(.secondary)
+                    case .memory:
                         Text(String(format: "%.0f%%", process.cpuPercent ?? 0)).lineLimit(1).minimumScaleFactor(0.75).frame(width: 48, alignment: .trailing)
                             .foregroundStyle(.secondary)
                         Meter(fraction: mem, color: Theme.heat(mem), height: 4).frame(width: 40)
                         Text(Format.kb(process.rssKB)).frame(width: 40, alignment: .trailing)
-                    } else {
+                    case .cpu:
                         Meter(fraction: min(1, cpu), color: Theme.heat(min(1, cpu)), height: 4).frame(width: 40)
                         Text(String(format: "%.0f%%", process.cpuPercent ?? 0)).lineLimit(1).minimumScaleFactor(0.75).frame(width: 48, alignment: .trailing)
                         Text(Format.kb(process.rssKB)).frame(width: 40, alignment: .trailing).foregroundStyle(.secondary)
@@ -891,27 +1003,49 @@ struct ProcessRow: View {
                     Text(process.command)
                         .font(.system(size: 11, design: .monospaced))
                         .textSelection(.enabled)
-                    HStack(spacing: 10) {
-                        Text("PID " + String(process.pid))
-                        Label(process.user, systemImage: "person")
-                        Label(Format.duration(process.elapsedSeconds.map(Double.init)), systemImage: "timer")
+                    if !process.isNetworkGroup {
+                        HStack(spacing: 10) {
+                            Text("PID " + String(process.pid))
+                            Label(process.user, systemImage: "person")
+                            Label(Format.duration(process.elapsedSeconds.map(Double.init)), systemImage: "timer")
+                        }
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        HStack(spacing: 10) {
+                            Text("CPU " + (process.cpuPercent.map { String(format: "%.1f%%", $0) } ?? "—"))
+                            Text(String(appLocalized: "内存") + " " + Format.kb(process.rssKB))
+                            if memTotalKB != nil, process.rssKB != nil {
+                                Text(String(format: "%.1f%%", mem * 100))
+                            }
+                        }
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(.secondary)
                     }
-                    .font(.system(size: 10).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    HStack(spacing: 10) {
-                        Text("CPU " + (process.cpuPercent.map { String(format: "%.1f%%", $0) } ?? "—"))
-                        Text(String(appLocalized: "内存") + " " + Format.kb(process.rssKB))
-                        if memTotalKB != nil, process.rssKB != nil {
-                            Text(String(format: "%.1f%%", mem * 100))
+                    if process.isNetworkGroup {
+                        Label(process.user, systemImage: "person")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
+                    if net != nil {
+                        HStack(spacing: 10) {
+                            Text(String(appLocalized: "公网") + " ↓" + Format.rate(process.netPublicRxRate) + " ↑" + Format.rate(process.netPublicTxRate))
+                            if countsLAN {
+                                Text(String(appLocalized: "内网") + " ↓" + Format.rate(process.netLANRxRate) + " ↑" + Format.rate(process.netLANTxRate))
+                            }
+                        }
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        ForEach(process.shownPeers(includingLAN: countsLAN), id: \.self) { peer in
+                            PeerRow(peer: peer, showsLAN: countsLAN)
                         }
                     }
-                    .font(.system(size: 10).monospacedDigit())
-                    .foregroundStyle(.secondary)
                     if let cwd = process.cwd {
                         Text(cwd).font(.system(size: 10, design: .monospaced))
                             .foregroundStyle(.secondary).textSelection(.enabled)
                     }
-                    ProcessCopyButtons(command: process.command, pid: process.pid)
+                    if !process.isNetworkGroup {
+                        ProcessCopyButtons(command: process.command, pid: process.pid)
+                    }
                 }
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -919,6 +1053,66 @@ struct ProcessRow: View {
             }
         }
         .font(.caption)
+    }
+}
+
+
+extension ProcessRow {
+    static let interpreters: Set<String> = ["python", "python2", "python3", "node", "java", "ruby", "perl", "bash", "sh", "php", "deno", "bun"]
+
+    /// Width of `text` in the 10.5 pt monospaced row font (CJK is wider).
+    static func monospacedWidth(_ text: String) -> CGFloat {
+        text.unicodeScalars.reduce(2) { $0 + ($1.isASCII ? 6.4 : 10.6) }
+    }
+
+    /// `python train.py`, `rsync`, `NFS`: the program, plus the script for
+    /// interpreters, without paths or flags.
+    static func programName(_ process: GPUTask) -> String {
+        if process.isNetworkGroup { return process.command }
+        let words = process.command.split(separator: " ").map(String.init)
+        guard let first = words.first else { return process.command }
+        var exe = String(first.split(separator: "/").last ?? Substring(first))
+        if exe.hasSuffix(":") { exe.removeLast() }  // `sshd: root@notty`
+        let base = exe.lowercased().replacingOccurrences(of: #"[0-9.]+$"#, with: "", options: .regularExpression)
+        guard interpreters.contains(base) || interpreters.contains(exe.lowercased()) else { return exe }
+        var it = words.dropFirst().makeIterator()
+        while let w = it.next() {
+            if w == "-m", let module = it.next() { return exe + " " + module }
+            if w.hasPrefix("-") { continue }
+            return exe + " " + String(w.split(separator: "/").last ?? Substring(w))
+        }
+        return exe
+    }
+}
+
+/// `→ huggingface.co  18.1.2.3:443   ↓12M ↑40K` in an expanded process.
+struct PeerRow: View {
+    var peer: NetPeer
+    var showsLAN: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            let arrow = peer.inbound ? "← " : "→ "
+            // Host and address when both fit, else just the host.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    Text(arrow + (peer.host ?? peer.address))
+                    if peer.host != nil { Text(peer.address).foregroundStyle(.tertiary) }
+                }
+                .fixedSize()
+                Text(arrow + (peer.host ?? peer.address)).lineLimit(1).truncationMode(.middle)
+            }
+            .help(peer.host.map { "\($0)\n\(peer.address)" } ?? peer.address)
+            Spacer(minLength: 4)
+            if showsLAN && peer.isLAN {
+                Text("内网").foregroundStyle(.tertiary).fixedSize()
+            }
+            Text("↓" + Format.rate(peer.rxRate) + " ↑" + Format.rate(peer.txRate))
+                .fixedSize()
+        }
+        .font(.system(size: 10, design: .monospaced))
+        .foregroundStyle(.secondary)
+        .textSelection(.enabled)
     }
 }
 

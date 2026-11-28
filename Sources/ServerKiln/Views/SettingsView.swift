@@ -412,6 +412,10 @@ struct GeneralSettings: View {
                 }
             }
 
+            SettingsGroup {
+                SettingsToggle(title: String(appLocalized: "统计内网流量"), info: NetworkCopy.lanInfo, isOn: $settings.countLANTraffic)
+            }
+
             SettingsGroup(title: String(appLocalized: "忙碌判定"), info: String(appLocalized: "满足任一条件即视为该卡正在使用。显存条件用于覆盖数据加载、保存检查点等利用率暂时为 0 的间隙。")) {
                 SettingsRow(title: String(appLocalized: "GPU 利用率 ≥")) {
                     Slider(value: Binding(get: { settings.utilizationThreshold },

@@ -35,18 +35,30 @@ public enum SnapshotParser {
         }
 
         // One line normally; two on a session's first request (start, end).
-        let netSamples = (sections["NET"] ?? []).map { $0.split(separator: " ").compactMap { Double($0) } }.filter { $0.count == 3 }
-        if let last = netSamples.last {
-            sys.netSampleUptime = last[0]
-            sys.netRxBytes = last[1]
-            sys.netTxBytes = last[2]
-            if netSamples.count >= 2 {
-                var first = SystemStat()
-                first.netSampleUptime = netSamples[0][0]
-                first.netRxBytes = netSamples[0][1]
-                first.netTxBytes = netSamples[0][2]
-                sys = sys.withRates(previous: first)
+        // Per line: uptime, rx, tx, then rx / tx of LAN-only interfaces.
+        let netSamples = (sections["NET"] ?? []).map { $0.split(separator: " ").compactMap { Double($0) } }.filter { $0.count >= 3 }
+        func netStat(_ v: [Double]) -> SystemStat {
+            var s = SystemStat()
+            s.netSampleUptime = v[0]
+            s.netRxBytes = v[1]
+            s.netTxBytes = v[2]
+            if v.count >= 5 {
+                s.netLANIfRxBytes = v[3]
+                s.netLANIfTxBytes = v[4]
             }
+            return s
+        }
+        let net = parseNetSockets(sections["NETSOCK"] ?? [])
+        if let last = netSamples.last {
+            let s = netStat(last)
+            sys.netSampleUptime = s.netSampleUptime
+            sys.netRxBytes = s.netRxBytes
+            sys.netTxBytes = s.netTxBytes
+            sys.netLANIfRxBytes = s.netLANIfRxBytes
+            sys.netLANIfTxBytes = s.netLANIfTxBytes
+            sys.netLANSocketRxRate = net.lanRx
+            sys.netLANSocketTxRate = net.lanTx
+            if netSamples.count >= 2 { sys = sys.withRates(previous: netStat(netSamples[0])) }
         }
 
         let hasSMI = sections["GPU"] != nil
@@ -129,17 +141,120 @@ public enum SnapshotParser {
             .values.filter { !isCollectorNoise($0.command) }
         let byCPU = candidates.sorted { ($0.cpuPercent ?? 0, -$0.pid) > ($1.cpuPercent ?? 0, -$1.pid) }
         let byMem = candidates.sorted { ($0.rssKB ?? 0, -$0.pid) > ($1.rssKB ?? 0, -$1.pid) }
+        // Busiest network users by total and by internet traffic. Owners
+        // come from `@@NETPS`; groups without one get a descriptive label.
+        let netPS = parsePS(sections["NETPS"] ?? [])
+        var netByPID: [Int: NetUsage] = [:]
+        var netTasks: [GPUTask] = []
+        for usage in net.usage {
+            if let pid = Int(usage.key) {
+                netByPID[pid] = usage
+                if let info = netPS[pid] ?? candidates.first(where: { $0.pid == pid }) {
+                    netTasks.append(usage.apply(to: info))
+                }
+            } else if let group = usage.groupTask() {
+                netTasks.append(group)
+            }
+        }
+        let byNet = netTasks.sorted { ($0.netRates(includingLAN: true).map { $0.rx + $0.tx } ?? 0) > ($1.netRates(includingLAN: true).map { $0.rx + $0.tx } ?? 0) }
+        let byPublic = netTasks.sorted { ($0.netRates(includingLAN: false).map { $0.rx + $0.tx } ?? 0) > ($1.netRates(includingLAN: false).map { $0.rx + $0.tx } ?? 0) }
+
         var seen: Set<Int> = []
-        let processes = (byCPU.prefix(6) + byMem.prefix(6))
+        let processes = (byCPU.prefix(6) + byMem.prefix(6) + byNet.prefix(6) + byPublic.prefix(6))
             .filter { seen.insert($0.pid).inserted }
             .map { p -> GPUTask in
                 var p = p
-                p.cwd = cwd[p.pid]
+                if !p.isNetworkGroup {
+                    p.cwd = cwd[p.pid]
+                    if let usage = netByPID[p.pid] { p = usage.apply(to: p) }
+                }
                 return p
             }
 
         return ServerSnapshot(system: sys, hasNvidiaSMI: hasSMI, gpus: gpus, gpuError: gpus.isEmpty ? gpuError : nil, tasks: tasks,
                               fetchedAt: now, processes: processes)
+    }
+
+    // MARK: - Network
+
+    /// One `P` line of `@@NETSOCK` plus its `R` peers; rates in bytes/second.
+    struct NetUsage {
+        var key: String
+        var publicRx, publicTx, lanRx, lanTx: Double
+        var user: String
+        var peers: [NetPeer] = []
+
+        func apply(to task: GPUTask) -> GPUTask {
+            var t = task
+            t.netPublicRxRate = publicRx
+            t.netPublicTxRate = publicTx
+            t.netLANRxRate = lanRx
+            t.netLANTxRate = lanTx
+            t.netPeers = peers
+            return t
+        }
+
+        /// Traffic without a visible process: `k2049` (kernel NFS client),
+        /// `snginx.service` (systemd unit), `u1000` (another user).
+        func groupTask() -> GPUTask? {
+            guard let kind = key.first else { return nil }
+            let rest = String(key.dropFirst())
+            let user = user == "-" ? "?" : user
+            let command: String
+            switch kind {
+            case "k":
+                let port = Int(rest) ?? 0
+                command = switch port {
+                case 2049, 20048, 111: "NFS"
+                case 445, 139: "SMB"
+                case 3260: "iSCSI"
+                default: "kernel :\(port)"
+                }
+            case "s": command = rest.hasSuffix(".service") ? String(rest.dropLast(8)) : rest
+            case "u": command = String(appLocalized: "\(user) 的进程")
+            default: return nil
+            }
+            // Stable negative id per group (FNV-1a), clear of real pids.
+            var hash: UInt32 = 2_166_136_261
+            for b in key.utf8 { hash = (hash ^ UInt32(b)) &* 16_777_619 }
+            let pid = -Int(hash & 0x3fff_ffff) - 1
+            return apply(to: GPUTask(pid: pid, user: kind == "k" ? "kernel" : user, elapsedSeconds: nil, command: command))
+        }
+    }
+
+    static func parseNetSockets(_ lines: [String]) -> (lanRx: Double?, lanTx: Double?, usage: [NetUsage]) {
+        var lanRx: Double?, lanTx: Double?
+        var usage: [NetUsage] = []
+        var peers: [String: [NetPeer]] = [:]
+        var names: [String: String] = [:]
+        for line in lines {
+            let f = line.split(separator: " ").map(String.init)
+            switch f.first {
+            case "T" where f.count >= 3:
+                lanRx = Double(f[1])
+                lanTx = Double(f[2])
+            case "P" where f.count >= 8:
+                guard let pr = Double(f[3]), let pt = Double(f[4]), let lr = Double(f[5]), let lt = Double(f[6]) else { continue }
+                usage.append(NetUsage(key: f[1], publicRx: pr, publicTx: pt, lanRx: lr, lanTx: lt, user: f[7]))
+            case "R" where f.count >= 8:
+                guard let rx = Double(f[4]), let tx = Double(f[5]) else { continue }
+                peers[f[1], default: []].append(NetPeer(ip: f[2], port: Int(f[3]), rxRate: rx, txRate: tx,
+                                                        isLAN: f[6] == "1", inbound: f[7] == "i"))
+            case "N" where f.count >= 3:
+                names[f[1]] = f[2]
+            default: continue
+            }
+        }
+        for i in usage.indices {
+            usage[i].peers = (peers[usage[i].key] ?? [])
+                .map { p in
+                    var p = p
+                    p.host = names[p.ip]
+                    return p
+                }
+                .sorted { $0.rxRate + $0.txRate > $1.rxRate + $1.txRate }
+        }
+        return (lanRx, lanTx, usage)
     }
 
     // MARK: - Helpers

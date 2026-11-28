@@ -46,6 +46,11 @@ enum SnapshotRenderer {
             ])
         }
         for server in servers.prefix(targets.count) { await monitor.refresh(server) }
+        // A second sample so rates cover a few seconds, not the first 0.3 s.
+        if !targets.isEmpty {
+            try? await Task.sleep(for: .seconds(3))
+            for server in servers.prefix(targets.count) { await monitor.refresh(server) }
+        }
 
         let busyID = monitor.sortedServers.first { monitor.activity($0) == .busy && $0.name == "h100-sxm-a" }?.id
         let firstID = monitor.sortedServers.first?.id
@@ -63,6 +68,19 @@ enum SnapshotRenderer {
         openFirstTask = nil
         if targets.count > 0, let real = settings.servers.first?.id {
             render(PanelView(initiallyExpanded: [real]), name: "panel-real", outDir: outDir)
+        }
+        // Network tab and public / LAN rows for each real server.
+        for (n, server) in settings.servers.prefix(targets.count).enumerated() {
+            guard let snap = monitor.states[server.id]?.snapshot else { continue }
+            for lan in [false, true] {
+                render(VStack(alignment: .leading, spacing: 12) {
+                    ProcessSection(processes: snap.processes, memTotalKB: snap.system.memTotalKB, cores: snap.system.cpuCores,
+                                   system: snap.system, initialSort: .network, initiallyExpandedProcess: true)
+                    SystemGrid(sys: snap.system)
+                }
+                .environment(\.countsLANTraffic, lan)
+                .padding(12).frame(width: 380), name: "network-\(n)\(lan ? "-lan" : "")", outDir: outDir)
+            }
         }
         render(MenuBarLabel().padding(4), name: "menubar", outDir: outDir, scale: 3)
         for style in MenuBarStyle.allCases {

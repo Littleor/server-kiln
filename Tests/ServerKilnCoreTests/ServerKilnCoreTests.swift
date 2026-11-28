@@ -66,6 +66,81 @@ final class SnapshotParserTests: XCTestCase {
         XCTAssertEqual(reset.withRates(previous: r).netRxRate, r.netRxRate)
     }
 
+    func testNetworkSplitAndProcessRates() {
+        let out = """
+        @@NCPU
+        8
+        @@NET
+        100.0 1000000 2000000 400000 100000
+        102.0 3000000 2400000 1400000 100000
+        @@NETSOCK
+        T 100000 50000
+        P 4242 900000 600000 200000 100000 0 ming
+        R 4242 1.2.3.4 443 500000 150000 0 o
+        R 4242 10.0.0.9 873 100000 0 1 o
+        R 4242 9.9.9.9 - 100000 50000 0 i
+        P k2049 300000 0 0 250000 50000 root
+        R k2049 192.168.232.161 2049 250000 50000 1 o
+        N 192.168.232.161 nas.internal
+        P snginx.service 200 100 100 0 0 www
+        P u1001 100 50 50 0 0 bob
+        P 999 10 10 0 0 0 root
+        @@NOGPU
+        @@TOP
+           4242 ming       7384 99.5 10485760 python download.py
+            100 root        500  1.0 2048 nginx
+        @@NETPS
+           4242 ming       7384 99.5 10485760 python download.py
+        @@CWD
+        4242 /data
+        """
+        let s = SnapshotParser.parse(out)
+        // Totals over 2 s: rx 1 MB/s, tx 200 KB/s. LAN interface rx 500 KB/s
+        // plus 100 KB/s of LAN connections on the internet-facing interface.
+        XCTAssertEqual(s.system.netRxRate ?? 0, 1_000_000, accuracy: 1)
+        XCTAssertEqual(s.system.netLANRxRate ?? 0, 600_000, accuracy: 1)
+        XCTAssertEqual(s.system.netLANTxRate ?? 0, 50_000, accuracy: 1)
+        XCTAssertEqual(s.system.netRates(includingLAN: false).rx ?? 0, 400_000, accuracy: 1)
+        XCTAssertEqual(s.system.netRates(includingLAN: true).tx ?? 0, 200_000, accuracy: 1)
+        XCTAssertTrue(s.system.hasProcessNetwork)
+
+        let dl = s.processes.first { $0.pid == 4242 }
+        XCTAssertEqual(dl?.netPublicRxRate, 600_000)
+        XCTAssertEqual(dl?.netPeers?.map(\.address), ["1.2.3.4:443", "9.9.9.9", "10.0.0.9:873"])
+        XCTAssertEqual(dl?.netPeers?.map(\.inbound), [false, true, false])
+        XCTAssertEqual(dl?.shownPeers(includingLAN: false).map(\.ip), ["1.2.3.4", "9.9.9.9"])
+        XCTAssertEqual(dl?.cwd, "/data")
+        XCTAssertEqual(dl?.netRates(includingLAN: false)?.rx, 600_000)
+
+        let nfs = s.processes.first { $0.isNetworkGroup && $0.user == "kernel" }
+        XCTAssertEqual(nfs?.command, "NFS")
+        XCTAssertEqual(nfs?.user, "kernel")
+        XCTAssertEqual(nfs?.netPeers?.first?.name, "nas.internal")
+        XCTAssertEqual(s.processes.first { $0.isNetworkGroup && $0.command == "nginx" }?.user, "www")
+        XCTAssertEqual(s.processes.first { $0.user == "bob" }?.command, "bob 的进程")
+        XCTAssertEqual(nfs?.netRates(includingLAN: false).map { $0.rx + $0.tx }, 0)
+        XCTAssertEqual(nfs?.netRates(includingLAN: true)?.rx, 250_000)
+        // Owner gone between `ss` and `ps`: dropped rather than shown blank.
+        XCTAssertNil(s.processes.first { $0.pid == 999 })
+        // CPU-only processes carry no network figures.
+        XCTAssertNil(s.processes.first { $0.pid == 100 }?.netRates(includingLAN: true))
+    }
+
+    func testReverseDNSLookupUsesSystemResolver() throws {
+        try XCTSkipIf(ProcessInfo.processInfo.environment["CI"] != nil, "needs network")
+        XCTAssertEqual(ReverseDNS.lookup("8.8.8.8"), "dns.google")
+        XCTAssertNil(ReverseDNS.lookup("not an ip"))
+    }
+
+    func testNetworkWithoutSocketStats() {
+        // Older collectors and hosts without `ss`: totals only, no split.
+        let s = SnapshotParser.parse("@@NET\n10 100 100\n12 300 500\n@@NOGPU\n")
+        XCTAssertEqual(s.system.netRxRate ?? 0, 100, accuracy: 0.1)
+        XCTAssertNil(s.system.netLANRxRate)
+        XCTAssertFalse(s.system.hasProcessNetwork)
+        XCTAssertEqual(s.system.netRates(includingLAN: false).tx ?? 0, 200, accuracy: 0.1)
+    }
+
     func testParsesGPUsAndTasks() {
         let s = SnapshotParser.parse(gpuOutput)
         XCTAssertTrue(s.isGPUServer)

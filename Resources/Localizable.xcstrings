@@ -5569,6 +5569,150 @@
           }
         }
       }
+    },
+    "暂无网络流量": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No network traffic"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无网络流量"
+          }
+        }
+      }
+    },
+    "统计内网流量": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Count LAN Traffic"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "统计内网流量"
+          }
+        }
+      }
+    },
+    "%@ 的进程": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@'s processes"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 的进程"
+          }
+        }
+      }
+    },
+    "公网": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Internet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "公网"
+          }
+        }
+      }
+    },
+    "关闭时网速只算公网：连向私有地址（10.x、172.16–31.x、192.168.x、100.64.x、IPv6 fc00::/7 等，常见如挂载的 NAS、集群内网）的流量，以及只通往这些网段的网卡（如单独的存储网）都不计入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When off, network rates count internet traffic only. Traffic to private addresses (10.x, 172.16–31.x, 192.168.x, 100.64.x, IPv6 fc00::/7 and so on, such as a mounted NAS or the cluster network) and interfaces that only reach those networks (such as a separate storage network) is left out."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭时网速只算公网：连向私有地址（10.x、172.16–31.x、192.168.x、100.64.x、IPv6 fc00::/7 等，常见如挂载的 NAS、集群内网）的流量，以及只通往这些网段的网卡（如单独的存储网）都不计入。"
+          }
+        }
+      }
+    },
+    "看不到所属进程的连接（内核挂载的 NFS / SMB，非 root 登录时其他用户的进程）按服务端口合并显示。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connections without a visible owner (kernel NFS / SMB mounts, or other users' processes when not logged in as root) are grouped by service port."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "看不到所属进程的连接（内核挂载的 NFS / SMB，非 root 登录时其他用户的进程）按服务端口合并显示。"
+          }
+        }
+      }
+    },
+    "内网": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LAN"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内网"
+          }
+        }
+      }
+    },
+    "打开后网速包含内网，详情中公网、内网分两行显示。无法判断的流量按公网计。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When on, rates include LAN traffic, and details show internet and LAN on separate lines. Traffic that can't be classified counts as internet."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开后网速包含内网，详情中公网、内网分两行显示。无法判断的流量按公网计。"
+          }
+        }
+      }
+    },
+    "按 TCP 连接统计，两次刷新之间的平均速率。UDP、刷新间隙里开了又关的短连接、容器网络里的进程统计不到。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Measured per TCP connection, averaged between two refreshes. UDP, connections opened and closed between refreshes, and processes inside container networks aren't counted."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "按 TCP 连接统计，两次刷新之间的平均速率。UDP、刷新间隙里开了又关的短连接、容器网络里的进程统计不到。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

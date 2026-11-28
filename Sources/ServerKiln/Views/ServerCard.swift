@@ -73,7 +73,8 @@ struct ServerCard: View {
             HStack(spacing: 6) {
                 metric("CPU", Format.percent(sys.cpuUsage))
                 metric("MEM", Format.percent(sys.memFraction))
-                NetRate(rx: sys.netRxRate, tx: sys.netTxRate)
+                let net = sys.netRates(includingLAN: settings.countLANTraffic)
+                NetRate(rx: net.rx, tx: net.tx)
             }
         } else {
             Text("正在连接 \(server.target)…").font(.caption2).foregroundStyle(.secondary)
@@ -127,7 +128,7 @@ struct ServerDetail: View {
                 }
                 LastJobSection(last: monitor.jobs[server.id]?.last, history: monitor.jobs[server.id]?.finished ?? [])
                 if !snap.processes.isEmpty {
-                    ProcessSection(processes: snap.processes, memTotalKB: snap.system.memTotalKB, cores: snap.system.cpuCores)
+                    ProcessSection(processes: snap.processes, memTotalKB: snap.system.memTotalKB, cores: snap.system.cpuCores, system: snap.system)
                 }
                 VStack(alignment: .leading, spacing: 7) {
                     SectionTitle(String(appLocalized: "系统"))

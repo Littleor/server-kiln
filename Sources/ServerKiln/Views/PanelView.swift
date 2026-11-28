@@ -36,6 +36,7 @@ struct PanelView: View {
             footer
         }
         .frame(width: 400)
+        .environment(\.countsLANTraffic, settings.countLANTraffic)
         .transaction { $0.animation = nil }
         .background(WindowVisibilityReader { visible in
             Task { @MainActor in Monitor.shared.setPanelVisible(visible) }

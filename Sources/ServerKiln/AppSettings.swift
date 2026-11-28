@@ -53,6 +53,8 @@ final class AppSettings {
     /// Poll interval while the menu bar panel is open.
     var fastRefreshInterval: Double { didSet { defaults.set(fastRefreshInterval, forKey: "fastRefreshInterval") } }
     var historyRetentionDays: Int { didSet { defaults.set(historyRetentionDays, forKey: "historyRetentionDays") } }
+    /// Include private-network traffic (NAS, intranet) in network rates.
+    var countLANTraffic: Bool { didSet { defaults.set(countLANTraffic, forKey: "countLANTraffic") } }
     /// The three-step welcome in the panel; shown until finished or skipped.
     var finishedGuide: Bool { didSet { defaults.set(finishedGuide, forKey: "finishedGuide") } }
     /// Page the settings window should switch to when it next appears.
@@ -91,6 +93,7 @@ final class AppSettings {
             "debounceCount": 2,
             "fastRefreshInterval": 3.0,
             "historyRetentionDays": 30,
+            "countLANTraffic": false,
         ])
         servers = (d.data(forKey: "servers").flatMap { try? JSONDecoder().decode([ServerConfig].self, from: $0) }) ?? []
         autoAddSSHHosts = d.bool(forKey: "autoAddSSHHosts")
@@ -106,6 +109,7 @@ final class AppSettings {
         debounceCount = d.integer(forKey: "debounceCount")
         fastRefreshInterval = d.double(forKey: "fastRefreshInterval")
         historyRetentionDays = d.integer(forKey: "historyRetentionDays")
+        countLANTraffic = d.bool(forKey: "countLANTraffic")
         // Existing users already set things up; only new installs see the guide.
         finishedGuide = d.bool(forKey: "finishedGuide") || d.object(forKey: "servers") != nil
     }

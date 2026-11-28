@@ -211,6 +211,21 @@ final class Monitor {
             // Rates are only displayed with ~2 significant digits.
             snap.system.netRxRate = snap.system.netRxRate.map(Self.roughly)
             snap.system.netTxRate = snap.system.netTxRate.map(Self.roughly)
+            snap.system.netLANRxRate = snap.system.netLANRxRate.map(Self.roughly)
+            snap.system.netLANTxRate = snap.system.netLANTxRate.map(Self.roughly)
+            for i in snap.processes.indices {
+                snap.processes[i].netPublicRxRate = snap.processes[i].netPublicRxRate.map(Self.roughly)
+                snap.processes[i].netPublicTxRate = snap.processes[i].netPublicTxRate.map(Self.roughly)
+                snap.processes[i].netLANRxRate = snap.processes[i].netLANRxRate.map(Self.roughly)
+                snap.processes[i].netLANTxRate = snap.processes[i].netLANTxRate.map(Self.roughly)
+                snap.processes[i].netPeers = snap.processes[i].netPeers?.map { p in
+                    var p = p
+                    p.rxRate = Self.roughly(p.rxRate)
+                    p.txRate = Self.roughly(p.txRate)
+                    return p
+                }
+            }
+            ReverseDNS.shared.annotate(&snap.processes)
             state.snapshot = snap
             state.error = nil
         case let .failure(err):
