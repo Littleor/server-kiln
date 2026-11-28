@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.8
+
+See [release notes](docs/releases/v1.0.8.md).
+
 ## 1.0.7
 
 See [release notes](docs/releases/v1.0.7.md).
