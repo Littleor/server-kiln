@@ -198,7 +198,15 @@ struct ServersSettings: View {
     @State private var testResult: [UUID: String] = [:]
 
     var body: some View {
+        @Bindable var settings = settings
         VStack(alignment: .leading, spacing: 10) {
+            SettingsGroup {
+                SettingsToggle(title: String(appLocalized: "自动添加 SSH 配置中的新服务器"),
+                               info: String(appLocalized: "开启后，新增到 ~/.ssh/config 的主机会自动开始监控。已有主机可用下方按钮导入。"),
+                               isOn: $settings.autoAddSSHHosts)
+            }
+            .onChange(of: settings.autoAddSSHHosts) { monitor.configureSSHDiscovery() }
+
             HStack(spacing: 8) {
                 Button { editing = ServerConfig(name: "", target: "") } label: { Label("添加", systemImage: "plus") }
                     .buttonStyle(PillButtonStyle(prominent: true))

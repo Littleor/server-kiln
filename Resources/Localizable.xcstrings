@@ -5521,6 +5521,54 @@
           }
         }
       }
+    },
+    "自动添加 SSH 配置中的新服务器": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically add new SSH hosts"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动添加 SSH 配置中的新服务器"
+          }
+        }
+      }
+    },
+    "开启后，新增到 ~/.ssh/config 的主机会自动开始监控。已有主机可用下方按钮导入。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New hosts added to ~/.ssh/config are monitored automatically while this is on. Use the import button below to add existing hosts."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后，新增到 ~/.ssh/config 的主机会自动开始监控。已有主机可用下方按钮导入。"
+          }
+        }
+      }
+    },
+    "SSH 配置中的服务器均已添加": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All hosts in your SSH config have already been added"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 配置中的服务器均已添加"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

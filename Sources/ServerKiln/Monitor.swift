@@ -31,6 +31,7 @@ final class Monitor {
 
     private(set) var panelVisible = false
 
+    @ObservationIgnored private let sshDiscovery = SSHConfigDiscovery(defaults: AppSettings.store)
     @ObservationIgnored let settings = AppSettings.shared
     @ObservationIgnored let history = HistoryStore(path: CommandLine.arguments.contains("--snapshot")
         ? NSTemporaryDirectory() + "serverkiln-snapshot-\(UUID().uuidString).sqlite"
@@ -65,6 +66,16 @@ final class Monitor {
         Task { await history.configure(retentionDays: settings.historyRetentionDays) }
         PhoneSync.shared.updateCollectors(settings.servers)
         sync()
+        configureSSHDiscovery()
+    }
+
+    func configureSSHDiscovery() {
+        sshDiscovery.configure(enabled: settings.autoAddSSHHosts) { [weak self] aliases in
+            guard let self else { return }
+            if settings.addServers(aliases.map { ServerConfig(name: $0, target: $0) }) {
+                sync()
+            }
+        }
     }
 
     /// Starts loops for newly enabled servers and stops removed/disabled ones.

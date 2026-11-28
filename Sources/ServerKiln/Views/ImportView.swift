@@ -11,7 +11,12 @@ struct ImportView: View {
     @State private var selected: Set<String> = []
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let existing = Set(settings.servers.map(\.target))
+        let importable = hosts.filter { !existing.contains($0.alias) }
+        let toImport = importable.filter { selected.contains($0.alias) }
+        let allSelected = !importable.isEmpty && toImport.count == importable.count
+
+        return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("从 SSH 配置导入").font(.headline)
                 Spacer()
@@ -24,15 +29,15 @@ struct ImportView: View {
             }
             .padding(14)
             Divider()
-            if hosts.isEmpty {
-                Text("在 ~/.ssh/config 中没有找到服务器")
+            if importable.isEmpty {
+                (hosts.isEmpty ? Text("在 ~/.ssh/config 中没有找到服务器") : Text("SSH 配置中的服务器均已添加"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 120)
             } else {
                 ScrollView {
                     VStack(spacing: 2) {
-                        ForEach(hosts) { host in row(host) }
+                        ForEach(importable) { host in row(host) }
                     }
                     .padding(8)
                 }
@@ -46,8 +51,8 @@ struct ImportView: View {
                 Button("取消", action: onDone)
                     .buttonStyle(PillButtonStyle())
                     .keyboardShortcut(.cancelAction)
-                Button("导入 \(selected.count) 台") {
-                    settings.addServers(hosts.filter { selected.contains($0.alias) }.map {
+                Button("导入 \(toImport.count) 台") {
+                    settings.addServers(toImport.map {
                         ServerConfig(name: $0.alias, target: $0.alias)
                     })
                     Monitor.shared.sync()
@@ -55,39 +60,30 @@ struct ImportView: View {
                 }
                 .buttonStyle(PillButtonStyle(prominent: true))
                 .keyboardShortcut(.defaultAction)
-                .disabled(selected.isEmpty)
+                .disabled(toImport.isEmpty)
             }
             .padding(12)
         }
         .frame(minWidth: 380)
         .onAppear {
             hosts = SSHConfigParser.loadDefault()
-            selected = Set(importable.map(\.alias))
+            selected = []
         }
     }
 
-    private var existing: Set<String> { Set(settings.servers.map(\.target)) }
-    private var importable: [SSHHostEntry] { hosts.filter { !existing.contains($0.alias) } }
-    private var allSelected: Bool { !importable.isEmpty && selected.count == importable.count }
-
     private func row(_ host: SSHHostEntry) -> some View {
-        let added = existing.contains(host.alias)
         let isOn = Binding(
-            get: { added || selected.contains(host.alias) },
+            get: { selected.contains(host.alias) },
             set: { on in if on { selected.insert(host.alias) } else { selected.remove(host.alias) } }
         )
         return Toggle(isOn: isOn) {
             VStack(alignment: .leading, spacing: 1) {
-                HStack {
-                    Text(host.alias).font(.system(size: 12, weight: .medium))
-                    if added { Text("已添加").font(.caption2).foregroundStyle(.secondary) }
-                }
+                Text(host.alias).font(.system(size: 12, weight: .medium))
                 Text(host.summary).font(.caption2.monospaced()).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .toggleStyle(.checkbox)
-        .disabled(added)
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
     }

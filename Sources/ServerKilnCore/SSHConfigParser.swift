@@ -26,13 +26,19 @@ public enum SSHConfigParser {
         "github.com", "gitlab.com", "bitbucket.org", "ssh.github.com", "gitee.com", "codeup.aliyun.com",
     ]
 
+    public static let defaultPath = (NSHomeDirectory() as NSString).appendingPathComponent(".ssh/config")
+
     public static func loadDefault() -> [SSHHostEntry] {
-        let path = (NSHomeDirectory() as NSString).appendingPathComponent(".ssh/config")
-        return load(path: path)
+        load(path: defaultPath)
     }
 
     public static func load(path: String, depth: Int = 0) -> [SSHHostEntry] {
-        guard depth < 5, let text = try? String(contentsOfFile: path, encoding: .utf8) else { return [] }
+        (try? read(path: path, depth: depth)) ?? []
+    }
+
+    static func read(path: String, depth: Int = 0) throws -> [SSHHostEntry] {
+        guard depth < 5 else { return [] }
+        let text = try String(contentsOfFile: path, encoding: .utf8)
         return parse(text, sourceFile: path, depth: depth)
     }
 
@@ -55,8 +61,8 @@ public enum SSHConfigParser {
             switch key.lowercased() {
             case "host":
                 flush()
-                current = value.split(separator: " ").map(String.init)
-                    .filter { !$0.contains("*") && !$0.contains("?") && !$0.hasPrefix("!") }
+                current = value.split(whereSeparator: \.isWhitespace).map(String.init)
+                    .filter { !$0.contains("*") && !$0.contains("?") && !$0.hasPrefix("!") && !$0.hasPrefix("-") }
                     .filter { !ignoredHosts.contains($0.lowercased()) }
                     .map { SSHHostEntry(alias: $0, sourceFile: sourceFile) }
             case "match":
@@ -68,7 +74,7 @@ public enum SSHConfigParser {
             case "port":
                 for i in current.indices where current[i].port == nil { current[i].port = Int(value) }
             case "include" where current.isEmpty:
-                for pattern in value.split(separator: " ") {
+                for pattern in value.split(whereSeparator: \.isWhitespace) {
                     for file in expandInclude(String(pattern)) {
                         entries.append(contentsOf: load(path: file, depth: depth + 1))
                     }

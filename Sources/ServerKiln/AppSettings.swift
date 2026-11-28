@@ -29,6 +29,7 @@ final class AppSettings {
             PhoneSync.shared.serversChanged(servers)
         }
     }
+    var autoAddSSHHosts: Bool { didSet { defaults.set(autoAddSSHHosts, forKey: "autoAddSSHHosts") } }
     var refreshInterval: Double { didSet { defaults.set(refreshInterval, forKey: "refreshInterval") } }
     var utilizationThreshold: Double {
         didSet {
@@ -77,6 +78,7 @@ final class AppSettings {
     init(defaults d: UserDefaults) {
         defaults = d
         d.register(defaults: [
+            "autoAddSSHHosts": true,
             "refreshInterval": 30.0,
             "utilizationThreshold": 10.0,
             "memoryThresholdMiB": 1024.0,
@@ -91,6 +93,7 @@ final class AppSettings {
             "historyRetentionDays": 30,
         ])
         servers = (d.data(forKey: "servers").flatMap { try? JSONDecoder().decode([ServerConfig].self, from: $0) }) ?? []
+        autoAddSSHHosts = d.bool(forKey: "autoAddSSHHosts")
         refreshInterval = d.double(forKey: "refreshInterval")
         utilizationThreshold = d.double(forKey: "utilizationThreshold")
         memoryThresholdMiB = d.double(forKey: "memoryThresholdMiB")
@@ -111,8 +114,12 @@ final class AppSettings {
         if let data = try? JSONEncoder().encode(value) { defaults.set(data, forKey: key) }
     }
 
-    func addServers(_ new: [ServerConfig]) {
-        let existing = Set(servers.map(\.target))
-        servers.append(contentsOf: new.filter { !existing.contains($0.target) })
+    @discardableResult
+    func addServers(_ new: [ServerConfig]) -> Bool {
+        var targets = Set(servers.map(\.target))
+        let additions = new.filter { targets.insert($0.target).inserted }
+        guard !additions.isEmpty else { return false }
+        servers.append(contentsOf: additions)
+        return true
     }
 }
