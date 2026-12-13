@@ -32,11 +32,12 @@ public enum KeyDeployer {
         public var usesProxy: Bool
     }
 
-    public static func resolve(_ server: ServerConfig) async throws -> Resolved {
+    public static func resolve(_ server: ServerConfig, configFile: URL? = nil) async throws -> Resolved {
         var args = ["-G"]
+        if let configFile { args += ["-F", configFile.path] }
         if let port = server.port { args += ["-p", String(port)] }
         args.append(server.target)
-        let out = try await Shell.run("/usr/bin/ssh", args)
+        let out = try await SSHRunner.run(args, stdin: "", timeout: 5)
         var map: [String: String] = [:]
         for line in out.split(separator: "\n") {
             let parts = line.split(separator: " ", maxSplits: 1)
@@ -46,6 +47,23 @@ public enum KeyDeployer {
         let jump = map["proxyjump"].map { $0 != "none" } ?? false
         let command = map["proxycommand"].map { $0 != "none" && !isDirectNetcat($0) } ?? false
         return Resolved(host: host, port: Int(map["port"] ?? "22") ?? 22, user: user, usesProxy: jump || command)
+    }
+
+    /// Only relay-only aliases follow SSH config changes. A deployment is
+    /// bound to the endpoint and host keys verified when it was installed.
+    public static func relayIdentity(_ config: ServerConfig, order: Int, deployed: SyncedServer?,
+                                     configFile: URL? = nil) async -> SyncedServer {
+        if var record = deployed {
+            record.order = order
+            record.name = config.name
+            record.muted = config.muted
+            return record
+        }
+        let r = try? await resolve(config, configFile: configFile)
+        let endpoint = SSHEndpoint(host: r?.host ?? config.target, port: r?.port ?? config.port ?? 22,
+                                   user: r?.user ?? "", hostKeys: [])
+        return SyncedServer(id: config.id, name: config.name, endpoint: endpoint,
+                            roles: [], order: order, muted: config.muted)
     }
 
     /// `nc [-b iface | -s addr | -4 | -6 | -w n] %h %p` only picks how the Mac

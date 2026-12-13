@@ -239,30 +239,6 @@ final class PhoneSync {
     @ObservationIgnored private var relayTask: Task<Void, Never>?
     static let relayInterval: TimeInterval = 60
 
-    /// A non-deployed server as the phone sees it: no keys, no host pin, and
-    /// `ssh -G`-resolved endpoint so it matches a deployment from another Mac.
-    func relayIdentity(_ config: ServerConfig, order: Int) -> SyncedServer {
-        let r = resolved[config.target]
-        return SyncedServer(id: config.id, name: config.name,
-                            endpoint: SSHEndpoint(host: r?.host ?? config.target, port: r?.port ?? config.port ?? 22,
-                                                  user: r?.user ?? "", hostKeys: []),
-                            roles: [], order: order, muted: config.muted)
-    }
-
-    /// `ssh -G` results, filled in the background (it spawns a process).
-    @ObservationIgnored private var resolved: [String: KeyDeployer.Resolved] = [:]
-    @ObservationIgnored private var resolving: Set<String> = []
-
-    private func resolveIfNeeded(_ servers: [ServerConfig]) {
-        for s in servers where resolved[s.target] == nil && !resolving.contains(s.target) {
-            resolving.insert(s.target)
-            Task {
-                if let r = try? await KeyDeployer.resolve(s) { resolved[s.target] = r }
-                resolving.remove(s.target)
-            }
-        }
-    }
-
     /// Lets the next `relay` call publish immediately.
     func relayNow() { lastRelay = .distantPast; lastRelaySignature = [:] }
 
@@ -270,28 +246,30 @@ final class PhoneSync {
                servers: [ServerConfig]) {
         retryPendingPushes()
         guard relayEnabled, isAvailable, relayTask == nil else { return }
-        resolveIfNeeded(servers)
         var signature: [String: String] = [:]
-        var entries: [RelayStatus.Server] = []
+        var samples: [(Int, ServerConfig, ServerState)] = []
         let now = Date()
         for (i, server) in servers.enumerated() where server.enabled && !relayExcluded.contains(server.id) {
             guard let state = states[server.id], state.snapshot != nil || state.error != nil else { continue }
-            let record = synced[server.id] ?? relayIdentity(server, order: i)
-            var r = record
-            r.order = i
-            r.name = server.name
-            r.muted = server.muted
-            entries.append(.init(server: r, snapshot: state.snapshot, error: state.error, sampledAt: state.error == nil ? (sampled[server.id] ?? now) : now, finishedTasks: Monitor.shared.jobs[server.id]?.finished))
+            samples.append((i, server, state))
             signature[server.id.uuidString] = activity(server).map(\.rawValue) ?? "?"
         }
         let stateChanged = signature != lastRelaySignature
         guard stateChanged ? now.timeIntervalSince(lastRelay) > 5 : now.timeIntervalSince(lastRelay) >= Self.relayInterval else { return }
         lastRelay = now
         lastRelaySignature = signature
-        let status = RelayStatus(macName: Host.current().localizedName ?? "Mac", updatedAt: now, servers: entries)
         let macID = macID
         relayTask = Task {
             defer { relayTask = nil }
+            // Resolve only when publishing, and wait for this round's SSH config before deduplication.
+            var entries: [RelayStatus.Server] = []
+            for (order, server, state) in samples {
+                let record = await KeyDeployer.relayIdentity(server, order: order, deployed: synced[server.id])
+                entries.append(.init(server: record, snapshot: state.snapshot, error: state.error,
+                                     sampledAt: state.error == nil ? (sampled[server.id] ?? now) : now,
+                                     finishedTasks: Monitor.shared.jobs[server.id]?.finished))
+            }
+            let status = RelayStatus(macName: Host.current().localizedName ?? "Mac", updatedAt: now, servers: entries)
             do {
                 // An iPhone removed this Mac (Settings → 同步来源); the relay
                 // registered it again, so put its server list back too.
@@ -318,7 +296,13 @@ final class PhoneSync {
     func post(_ event: ActivityEvent, server config: ServerConfig) {
         guard pushEnabled, isAvailable else { return }
         // Same identity the relay uses, so phones dedupe consistently.
-        let server = synced[event.serverID] ?? relayIdentity(config, order: 0)
+        Task {
+            let server = await KeyDeployer.relayIdentity(config, order: 0, deployed: synced[event.serverID])
+            enqueue(event, server: server)
+        }
+    }
+
+    private func enqueue(_ event: ActivityEvent, server: SyncedServer) {
         // Several Macs watching the same machine share this name, so only
         // the first one's save creates a push.
         let name = ActivityEvent.dedupName(endpointKey: server.endpointKey, kind: event.kind, date: event.date)

@@ -116,6 +116,45 @@ final class HostKeyTests: XCTestCase {
         XCTAssertEqual(m.policy.utilizationThreshold, 30, "most recently updated Mac's thresholds")
     }
 
+    func testRelayRereadsSSHConfigBeforeMergingAliases() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let a = ServerConfig(name: "A", target: "alias-a")
+        let b = ServerConfig(name: "B", target: "alias-b")
+        func relay(host: String, port: Int) async throws -> [SyncedServer] {
+            let config = """
+            Host alias-a
+                HostName \(host)
+                Port \(port)
+            Host *
+                User test
+                HostName first.example
+                Port 2222
+            """
+            try config.write(to: file, atomically: true, encoding: .utf8)
+            let first = await KeyDeployer.relayIdentity(a, order: 0, deployed: nil, configFile: file)
+            let second = await KeyDeployer.relayIdentity(b, order: 1, deployed: nil, configFile: file)
+            return SyncedPayload.merge([SyncedPayload(servers: [first, second], policy: BusyPolicy())]).servers
+        }
+        let before = try await relay(host: "first.example", port: 2222)
+        XCTAssertEqual(before.count, 1)
+        let after = try await relay(host: "second.example", port: 3333)
+        XCTAssertEqual(after.map(\.id), [a.id, b.id])
+        XCTAssertEqual(after.map(\.endpointKey), ["test@second.example:3333", "test@first.example:2222"])
+    }
+
+    func testRelayKeepsDeployedEndpointWhenAliasChanges() async {
+        let config = ServerConfig(name: "renamed", target: "alias", port: 3333, muted: true)
+        let endpoint = SSHEndpoint(host: "original.example", port: 2222, user: "test", hostKeys: [])
+        let deployed = SyncedServer(id: config.id, name: "old", endpoint: endpoint, roles: [.monitor])
+        let server = await KeyDeployer.relayIdentity(config, order: 2, deployed: deployed)
+        XCTAssertEqual(server.endpoint, endpoint)
+        XCTAssertEqual(server.roles, [.monitor])
+        XCTAssertEqual(server.name, config.name)
+        XCTAssertEqual(server.order, 2)
+        XCTAssertTrue(server.muted)
+    }
+
     func testRelayDoesNotDisplaceDirectCredentials() {
         let endpoint = SSHEndpoint(host: "gpu", user: "root", hostKeys: [])
         let direct = SyncedServer(id: UUID(), name: "direct", endpoint: endpoint, roles: [.monitor], deployedAt: .distantPast)
