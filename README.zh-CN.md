@@ -39,6 +39,7 @@ ServerKiln 是一个原生 SwiftUI 菜单栏工具，通过 SSH 监控远端 Lin
 | 本地历史 | 近期实时采样与 24 小时、7 天、30 天资源曲线 |
 | 状态提醒 | 忙碌／空闲切换防抖、可选连接提醒、单服务器静音 |
 | 现有 SSH 配置 | 导入 `~/.ssh/config`，使用现有密钥、ssh-agent 和跳板机配置 |
+| [本地 MCP](skills/serverkiln-gpu/references/mcp.md) | AI Agent 可通过只读接口查看 GPU 使用情况、订阅 GPU 空闲等事件 |
 | 原生体验 | SwiftUI、深浅色、中英文即时切换 |
 | 可选 iPhone 配套 | 官方签名 Mac 版通过 iCloud 中转状态，并部署独立访问密钥 |
 

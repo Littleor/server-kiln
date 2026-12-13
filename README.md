@@ -44,6 +44,7 @@ your existing SSH configuration and installs no server daemon.
 | History | Recent live samples and local 24-hour, 7-day and 30-day resource charts |
 | Notifications | Debounced busy/idle changes, optional connection alerts, per-server mute |
 | Familiar SSH | Import `~/.ssh/config`; use existing keys, ssh-agent and jump-host configuration |
+| [Local MCP](skills/serverkiln-gpu/references/mcp.md) | AI agents can check GPU usage and watch for idle GPUs through a read-only connection. |
 | Native interface | SwiftUI, light/dark appearance, English and Simplified Chinese |
 | Optional iPhone companion | The official signed Mac build can relay status and provision dedicated keys through iCloud |
 
