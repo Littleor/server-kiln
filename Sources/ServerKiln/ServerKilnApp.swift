@@ -5,6 +5,18 @@ import UserNotifications
 import ServerKilnUI
 
 @main
+@MainActor
+enum ServerKilnMain {
+    static func main() {
+        if CommandLine.arguments.contains("--mcp") {
+            signal(SIGPIPE, SIG_IGN)
+            ServerKilnMCP.run(channel: CommandLine.arguments.contains("--claude-channel"))
+            return
+        }
+        ServerKilnApp.main()
+    }
+}
+
 struct ServerKilnApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var monitor = Monitor.shared

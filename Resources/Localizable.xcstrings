@@ -5713,6 +5713,38 @@
           }
         }
       }
+    },
+    "将安装提示发给 Agent，让它监控 GPU 任务并及时衔接后续工作。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send the install prompt to your agent to monitor GPU jobs and promptly continue the next steps."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将安装提示发给 Agent，让它监控 GPU 任务并及时衔接后续工作。"
+          }
+        }
+      }
+    },
+    "复制安装提示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy install prompt"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制安装提示"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

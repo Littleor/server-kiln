@@ -393,6 +393,7 @@ struct GeneralSettings: View {
                 }
             }
             MacUpdateSettings()
+            AgentSkillSettings()
             SettingsGroup(title: String(appLocalized: "菜单栏")) {
                 SettingsRow(title: String(appLocalized: "显示布局")) {
                     PillPicker(selection: $settings.menuBarDualRow, options: [(false, String(appLocalized: "单行")), (true, String(appLocalized: "双行"))])
@@ -462,6 +463,35 @@ struct GeneralSettings: View {
         PillPicker(selection: selection, options: MenuBarStyle.allCases.map { ($0, $0.shortTitle) })
             .fixedSize()
             .help(selection.wrappedValue.title)
+    }
+}
+
+/// Copy a portable instruction; packaged apps carry the complete skill offline.
+private struct AgentSkillSettings: View {
+    private var installationPrompt: String {
+        let fm = FileManager.default
+        let bundled = Bundle.main.resourceURL?.appendingPathComponent("serverkiln-gpu")
+        let checkout = URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent("skills/serverkiln-gpu")
+        let local = [bundled, checkout].compactMap { $0 }.first {
+            fm.fileExists(atPath: $0.appendingPathComponent("SKILL.md").path)
+        }
+        let source = local?.path ?? "https://github.com/Littleor/server-kiln/tree/main/skills/serverkiln-gpu"
+        let executable = Bundle.main.executableURL?.path ?? "/Applications/ServerKiln.app/Contents/MacOS/ServerKiln"
+        return "Install the ServerKiln GPU skill from \"\(source)\", connect its local stdio MCP server using executable \"\(executable)\" with argument --mcp, and use the skill automatically for GPU training, inference, and evaluation to monitor my jobs and promptly continue the next authorized step when resources become available."
+    }
+
+    var body: some View {
+        SettingsGroup(title: "Agent Skill") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("将安装提示发给 Agent，让它监控 GPU 任务并及时衔接后续工作。")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button { copy(installationPrompt) } label: {
+                    Label("复制安装提示", systemImage: "doc.on.doc")
+                }
+                .buttonStyle(PillButtonStyle())
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 

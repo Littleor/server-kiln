@@ -18,7 +18,7 @@ def private_path(name):
     parts = [p.casefold() for p in path.parts]
     if len(parts) == 1 and name not in ROOT_FILES:
         return True
-    if len(parts) > 1 and path.parts[0] not in DIRECTORIES:
+    if len(parts) > 1 and path.parts[0] not in DIRECTORIES and parts[:2] != ['skills', 'serverkiln-gpu']:
         return True
     for part in parts:
         if part in {'ios', '.claude', '.codex', '.cursor', 'appstore.md', 'deployment.md'}:

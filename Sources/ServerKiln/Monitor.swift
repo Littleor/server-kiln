@@ -55,6 +55,8 @@ final class Monitor {
     /// Working copy updated on every poll (last-seen times), not observed.
     @ObservationIgnored private lazy var trackers: [UUID: TaskTracker] = jobs
 
+    @ObservationIgnored private let mcpInstanceID = UUID()
+
     private init() {}
 
     /// The interval currently in effect.
@@ -99,6 +101,7 @@ final class Monitor {
             loops[id] = Task { [weak self] in await self?.loop(id) }
         }
         if !panelVisible { recomputeOrder() }
+        publishMCPState()
     }
 
     /// Restarts every loop so a changed target / port applies immediately.
@@ -170,6 +173,7 @@ final class Monitor {
         defer {
             inFlight.remove(server.id)
             lastAttempt[server.id] = Date()
+            publishMCPState()
         }
         let result: Result<ServerSnapshot, Error>
         let session: SSHSession
@@ -239,6 +243,21 @@ final class Monitor {
         if !panelVisible || !displayOrder.contains(server.id) { recomputeOrder() }
         handleTransition(for: server)
         PhoneSync.shared.relay(states: states, sampled: lastSuccess, activity: activity, servers: settings.servers)
+    }
+
+    /// Export even unchanged polls: freshness and held conditions need actual sample times.
+    private func publishMCPState() {
+        guard !CommandLine.arguments.contains("--snapshot") else { return }
+        let entries = settings.servers.map { server in
+            MCPState.Server(config: server, activity: activity(server), snapshot: states[server.id]?.snapshot,
+                            error: states[server.id]?.error, sampledAt: lastSuccess[server.id],
+                            attemptedAt: lastAttempt[server.id])
+        }
+        do {
+            try MCPState(instanceID: mcpInstanceID, interval: settings.refreshInterval, servers: entries).save()
+        } catch {
+            NSLog("ServerKiln MCP state export failed: %@", error.localizedDescription)
+        }
     }
 
     // MARK: - Job history
