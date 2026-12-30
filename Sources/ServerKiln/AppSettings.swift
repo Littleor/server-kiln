@@ -49,6 +49,7 @@ final class AppSettings {
     var notifyOnIdle: Bool { didSet { defaults.set(notifyOnIdle, forKey: "notifyOnIdle") } }
     var notifyOnBusy: Bool { didSet { defaults.set(notifyOnBusy, forKey: "notifyOnBusy") } }
     var notifyOnOffline: Bool { didSet { defaults.set(notifyOnOffline, forKey: "notifyOnOffline") } }
+    var notifyOnGPUReset: Bool { didSet { defaults.set(notifyOnGPUReset, forKey: "notifyOnGPUReset") } }
     var debounceCount: Int { didSet { defaults.set(debounceCount, forKey: "debounceCount") } }
     /// Poll interval while the menu bar panel is open.
     var fastRefreshInterval: Double { didSet { defaults.set(fastRefreshInterval, forKey: "fastRefreshInterval") } }
@@ -90,6 +91,7 @@ final class AppSettings {
             "notifyOnIdle": true,
             "notifyOnBusy": true,
             "notifyOnOffline": false,
+            "notifyOnGPUReset": true,
             "debounceCount": 2,
             "fastRefreshInterval": 3.0,
             "historyRetentionDays": 30,
@@ -106,6 +108,7 @@ final class AppSettings {
         notifyOnIdle = d.bool(forKey: "notifyOnIdle")
         notifyOnBusy = d.bool(forKey: "notifyOnBusy")
         notifyOnOffline = d.bool(forKey: "notifyOnOffline")
+        notifyOnGPUReset = d.bool(forKey: "notifyOnGPUReset")
         debounceCount = d.integer(forKey: "debounceCount")
         fastRefreshInterval = d.double(forKey: "fastRefreshInterval")
         historyRetentionDays = d.integer(forKey: "historyRetentionDays")

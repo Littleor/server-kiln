@@ -294,7 +294,7 @@ public enum SnapshotParser {
         let f = line.split(separator: ",").map { String($0).trimmed }
         guard f.count >= 6, let idx = Int(f[0]) else { return nil }
         func num(_ i: Int) -> Double? { i < f.count ? Double(f[i]) : nil }
-        return GPUStat(
+        var gpu = GPUStat(
             index: idx,
             uuid: f[1],
             name: f[2].replacingOccurrences(of: "NVIDIA ", with: ""),
@@ -305,6 +305,13 @@ public enum SnapshotParser {
             powerDraw: num(7),
             powerLimit: num(8)
         )
+        // The driver can report the fault in a metric such as temperature while utilization is [N/A].
+        if f.dropFirst(3).contains(where: { $0 == "[GPU requires reset]" || $0 == "GPU requires reset" }) {
+            gpu.requiresReset = true
+        } else if num(3) != nil || gpu.temperature != nil {
+            gpu.requiresReset = false
+        }
+        return gpu
     }
 
     /// Parses `ps -o pid=,user=,etimes=,pcpu=,rss=,args=` output.

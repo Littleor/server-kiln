@@ -46,6 +46,11 @@ If the agent runs on a different computer, it needs an already supported connect
 | `unwatch` | `watch_id`: returned watch UUID. Cancels the watch; previously emitted events remain readable. |
 | `wait_for_events` | `after_cursor`: integer, initially 0; `timeout_seconds`: 0–30, default 25. Returns `events`, `next_cursor`, `status`, `history_lost`, and optionally `monitor_error`. Pass `next_cursor` after processing the response. Set the host's tool timeout above the chosen wait time. |
 
+Check each GPU in `get_server` for `requiresReset: true`. Its numeric utilization
+is a compatibility field and should be ignored. If a GPU requires a reset,
+activity is `busy` while another GPU is in use and `degraded` otherwise. Neither
+state satisfies an `idle` watch. A degraded server is still online.
+
 For example, a one-shot availability watch:
 
 ```json

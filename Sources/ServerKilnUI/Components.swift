@@ -34,6 +34,7 @@ public enum Theme {
     public static let idle = Color.secondary.opacity(0.55)
     public static let track = Color.primary.opacity(0.08)
     public static let offline = Color.red
+    static let gpuFault = Color(red: 0.83, green: 0.10, blue: 0.18)
     public static let cpuOnly = Color.blue
 }
 
@@ -238,24 +239,35 @@ public struct GPUMiniBars: View {
             let width = max(1, (geo.size.width - spacing * (count - 1)) / count)
             HStack(alignment: .bottom, spacing: spacing) {
                 ForEach(gpus) { gpu in
-                    VStack(spacing: 2.5) {
-                        let util = gpu.utilization / 100
-                        ZStack(alignment: .bottom) {
-                            RoundedRectangle(cornerRadius: 2).fill(Theme.track)
-                            RoundedRectangle(cornerRadius: 2)
-                                .fill(Theme.heat(util))
-                                .frame(height: util > 0 ? max(2, barHeight * util) : 0)
+                    if gpu.requiresReset == true {
+                        let warning = String(appLocalized: "GPU \(gpu.index) · 显卡故障（驱动报告需要重置）")
+                        Image(systemName: "exclamationmark")
+                            .font(.system(size: 11, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .frame(width: width, height: geo.size.height)
+                            .background(Theme.gpuFault, in: RoundedRectangle(cornerRadius: 2))
+                            .accessibilityLabel(warning)
+                            .help(warning)
+                    } else {
+                        VStack(spacing: 2.5) {
+                            let util = gpu.utilization / 100
+                            ZStack(alignment: .bottom) {
+                                RoundedRectangle(cornerRadius: 2).fill(Theme.track)
+                                RoundedRectangle(cornerRadius: 2)
+                                    .fill(Theme.heat(util))
+                                    .frame(height: util > 0 ? max(2, barHeight * util) : 0)
+                            }
+                            .frame(width: width, height: barHeight)
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Theme.track)
+                                Capsule()
+                                    .fill(Theme.heat(gpu.memoryFraction))
+                                    .frame(width: gpu.memoryFraction > 0.005 ? max(1.5, width * gpu.memoryFraction) : 0)
+                            }
+                            .frame(width: width, height: 3)
                         }
-                        .frame(width: width, height: barHeight)
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Theme.track)
-                            Capsule()
-                                .fill(Theme.heat(gpu.memoryFraction))
-                                .frame(width: gpu.memoryFraction > 0.005 ? max(1.5, width * gpu.memoryFraction) : 0)
-                        }
-                        .frame(width: width, height: 3)
+                        .help(String(appLocalized: "GPU \(gpu.index) · 利用率 \(Int(gpu.utilization))% · 显存 \(Format.mib(gpu.memoryUsedMiB))/\(Format.mib(gpu.memoryTotalMiB))"))
                     }
-                    .help(String(appLocalized: "GPU \(gpu.index) · 利用率 \(Int(gpu.utilization))% · 显存 \(Format.mib(gpu.memoryUsedMiB))/\(Format.mib(gpu.memoryTotalMiB))"))
                 }
             }
         }
@@ -542,40 +554,63 @@ public struct GPURow: View {
     }
 
     public var body: some View {
+        let tooltip = gpu.requiresReset == true
+            ? String(appLocalized: "GPU \(gpu.index) · 显卡故障（驱动报告需要重置）")
+            : "GPU \(gpu.index) · \(gpu.name)" + (gpu.powerLimit.map { String(appLocalized: " · 功耗上限 \(Int($0))W") } ?? "")
         VStack(alignment: .leading, spacing: 3) {
             if showName {
                 Text(gpu.name).font(.system(size: 9)).foregroundStyle(.secondary).padding(.leading, 26)
             }
-            HStack(spacing: 6) {
-                Text(verbatim: "\(gpu.index)")
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
-                    .foregroundStyle(busy ? Color.primary : Color.secondary)
-                    .frame(width: 20, height: 18)
-                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Theme.track))
-                ValueBar(
-                    fraction: gpu.memoryFraction,
-                    color: Theme.heat(gpu.memoryFraction),
-                    text: "\(Format.mib(gpu.memoryUsedMiB)) / \(Format.mib(gpu.memoryTotalMiB))"
-                )
-                ValueBar(
-                    fraction: gpu.utilization / 100,
-                    color: Theme.heat(gpu.utilization / 100),
-                    text: "\(Int(gpu.utilization))%"
-                )
-                .frame(width: 92)
-                VStack(alignment: .trailing, spacing: 0) {
-                    if let t = gpu.temperature {
-                        Text(verbatim: "\(Int(t))°C").foregroundStyle(t >= 80 ? Color.orange : Color.secondary)
-                    }
-                    if let p = gpu.powerDraw {
-                        Text(verbatim: "\(Int(p))W").foregroundStyle(.tertiary)
-                    }
+            if gpu.requiresReset == true {
+                HStack(spacing: 7) {
+                    Text(verbatim: "\(gpu.index)")
+                        .frame(width: 20)
+                        .overlay(alignment: .trailing) {
+                            Rectangle().fill(.white.opacity(0.4)).frame(width: 1, height: 12)
+                        }
+                    Label("显卡故障", systemImage: "exclamationmark.triangle.fill")
+                    Spacer(minLength: 4)
+                    Text("驱动要求重置").font(.system(size: 10, weight: .medium))
                 }
-                .font(.system(size: 9).monospacedDigit())
-                .frame(width: 34, alignment: .trailing)
+                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .padding(.trailing, 8)
+                .frame(height: 22)
+                .background(Theme.gpuFault, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(tooltip)
+            } else {
+                HStack(spacing: 6) {
+                    Text(verbatim: "\(gpu.index)")
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .foregroundStyle(busy ? Color.primary : Color.secondary)
+                        .frame(width: 20, height: 18)
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Theme.track))
+                    ValueBar(
+                        fraction: gpu.memoryFraction,
+                        color: Theme.heat(gpu.memoryFraction),
+                        text: "\(Format.mib(gpu.memoryUsedMiB)) / \(Format.mib(gpu.memoryTotalMiB))"
+                    )
+                    ValueBar(
+                        fraction: gpu.utilization / 100,
+                        color: Theme.heat(gpu.utilization / 100),
+                        text: "\(Int(gpu.utilization))%"
+                    )
+                    .frame(width: 92)
+                    VStack(alignment: .trailing, spacing: 0) {
+                        if let t = gpu.temperature {
+                            Text(verbatim: "\(Int(t))°C").foregroundStyle(t >= 80 ? Color.orange : Color.secondary)
+                        }
+                        if let p = gpu.powerDraw {
+                            Text(verbatim: "\(Int(p))W").foregroundStyle(.tertiary)
+                        }
+                    }
+                    .font(.system(size: 9).monospacedDigit())
+                    .frame(width: 34, alignment: .trailing)
+                }
             }
         }
-        .help("GPU \(gpu.index) · \(gpu.name)" + (gpu.powerLimit.map { String(appLocalized: " · 功耗上限 \(Int($0))W") } ?? ""))
+        .help(tooltip)
     }
 }
 

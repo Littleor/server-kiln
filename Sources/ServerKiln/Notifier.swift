@@ -11,7 +11,7 @@ enum Notifier {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
-    static func post(title: String, body: String, id: UUID) {
+    static func post(title: String, body: String, id: UUID, showInForeground: Bool = false) {
         guard isAvailable else {
             print("[notify] \(title) — \(body)")
             return
@@ -21,6 +21,7 @@ enum Notifier {
         content.body = body
         content.sound = .default
         content.threadIdentifier = id.uuidString
+        if showInForeground { content.userInfo["showInForeground"] = true }
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
     }
@@ -46,9 +47,14 @@ enum Notifier {
     }
 }
 
-/// Only clicks are handled; foreground presentation stays the system default.
 final class NotificationClickHandler: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationClickHandler()
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        let show = notification.request.content.userInfo["showInForeground"] as? Bool == true
+        completionHandler(show ? [.banner, .list, .sound] : [])
+    }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {

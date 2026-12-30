@@ -34,11 +34,11 @@ public struct HistoryPoint: Hashable, Sendable, Identifiable {
         let gpus = snap.gpus
         let used = gpus.reduce(0) { $0 + $1.memoryUsedMiB }, total = gpus.reduce(0) { $0 + $1.memoryTotalMiB }
         var out = [HistoryPoint(time: time, gpu: nil,
-                                utilization: gpus.isEmpty ? nil : gpus.reduce(0) { $0 + $1.utilization } / Double(gpus.count),
+                                utilization: snap.meanUtilization,
                                 memoryFraction: total > 0 ? used / total : nil, memoryUsedMiB: gpus.isEmpty ? nil : used,
                                 cpu: snap.system.cpuUsage, ram: snap.system.memFraction)]
         for g in gpus {
-            out.append(HistoryPoint(time: time, gpu: g.index, utilization: g.utilization, memoryFraction: g.memoryFraction,
+            out.append(HistoryPoint(time: time, gpu: g.index, utilization: g.measuredUtilization, memoryFraction: g.memoryFraction,
                                     memoryUsedMiB: g.memoryUsedMiB, cpu: nil, ram: nil))
         }
         return out
@@ -130,11 +130,10 @@ public actor HistoryStore {
         let gpus = snapshot.gpus
         let usedSum = gpus.reduce(0) { $0 + $1.memoryUsedMiB }
         let totalSum = gpus.reduce(0) { $0 + $1.memoryTotalMiB }
-        let utilMean = gpus.isEmpty ? nil : gpus.reduce(0) { $0 + $1.utilization } / Double(gpus.count)
-        insert(key, ts, Self.aggregateGPU, utilMean, gpus.isEmpty ? nil : usedSum, gpus.isEmpty ? nil : totalSum,
+        insert(key, ts, Self.aggregateGPU, snapshot.meanUtilization, gpus.isEmpty ? nil : usedSum, gpus.isEmpty ? nil : totalSum,
                snapshot.system.cpuUsage, snapshot.system.memFraction)
         for g in gpus {
-            insert(key, ts, g.index, g.utilization, g.memoryUsedMiB, g.memoryTotalMiB, nil, nil)
+            insert(key, ts, g.index, g.measuredUtilization, g.memoryUsedMiB, g.memoryTotalMiB, nil, nil)
         }
         exec("COMMIT")
 

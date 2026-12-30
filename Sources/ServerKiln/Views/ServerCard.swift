@@ -162,7 +162,7 @@ struct ServerDetail: View {
             HStack {
                 SectionTitle("GPU", trailing: model)
                 Spacer()
-                legend
+                if snap.gpus.contains(where: { $0.requiresReset != true }) { legend }
             }
             VStack(spacing: 5) {
                 ForEach(snap.gpus) { gpu in

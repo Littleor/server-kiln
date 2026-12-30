@@ -81,6 +81,20 @@ final class MCPSubscriptionTests: XCTestCase {
         XCTAssertEqual(subscriptions.watches[watch.id]?.status, "expired")
     }
 
+    func testResetRequiredBlocksIdleUntilRecovery() throws {
+        var subscriptions = MCPSubscriptions()
+        _ = try add(&subscriptions)
+        var broken = state()
+        let snapshot = SnapshotParser.parse("""
+        @@GPU
+        0, GPU-a, NVIDIA A100, [GPU requires reset], 0, 81920, [N/A], [N/A], [N/A]
+        """)
+        broken.servers[0].snapshot = snapshot
+        broken.servers[0].activity = BusyPolicy().activity(snapshot)
+        XCTAssertTrue(subscriptions.observe(broken, now: start).isEmpty)
+        XCTAssertEqual(subscriptions.observe(state(seconds: 10), now: start.addingTimeInterval(10)).count, 1)
+    }
+
     func testUnavailableGPUDataNeverSatisfiesIdle() throws {
         var subscriptions = MCPSubscriptions()
         _ = try add(&subscriptions)

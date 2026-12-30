@@ -519,8 +519,9 @@ struct NotificationSettings: View {
                 SettingsToggle(title: String(appLocalized: "训练结束"), info: String(appLocalized: "服务器所有卡变为空闲"), isOn: $settings.notifyOnIdle)
                 SettingsToggle(title: String(appLocalized: "开始训练"), info: String(appLocalized: "空闲服务器上有卡开始使用"), isOn: $settings.notifyOnBusy)
                 SettingsToggle(title: String(appLocalized: "离线 / 恢复"), info: String(appLocalized: "SSH 连接失败或恢复"), isOn: $settings.notifyOnOffline)
+                SettingsToggle(title: String(appLocalized: "显卡故障与恢复"), info: String(appLocalized: "驱动报告显卡需要重置或显卡恢复正常时，立即在 Mac 上通知，同次采样合并提醒。"), isOn: $settings.notifyOnGPUReset)
             }
-            SettingsGroup(title: String(appLocalized: "防抖"), info: String(appLocalized: "状态需连续保持这么多次后台刷新才会通知。可在「服务器」页对单台服务器静音。")) {
+            SettingsGroup(title: String(appLocalized: "防抖"), info: String(appLocalized: "忙闲和连接状态需连续确认后才会通知。显卡故障与恢复不受此设置影响。可在「服务器」页对单台服务器静音。")) {
                 SettingsRow(title: String(appLocalized: "连续确认次数")) {
                     PillPicker(selection: $settings.debounceCount, options: [1, 2, 3, 5].map { ($0, String(appLocalized: "\($0) 次")) })
                 }

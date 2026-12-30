@@ -31,8 +31,12 @@ public struct GPUStat: Codable, Hashable, Identifiable, Sendable {
     public var temperature: Double?
     public var powerDraw: Double?
     public var powerLimit: Double?
+    /// True for an explicit reset warning, false for a readable sample, nil if unknown.
+    public var requiresReset: Bool?
 
     public var id: Int { index }
+    /// Keep the numeric field for older snapshot readers, but never chart a reset as 0%.
+    var measuredUtilization: Double? { requiresReset == true ? nil : utilization }
     public var memoryFraction: Double {
         memoryTotalMiB > 0 ? min(1, memoryUsedMiB / memoryTotalMiB) : 0
     }
@@ -257,6 +261,11 @@ public struct ServerSnapshot: Codable, Hashable, Sendable {
     }
 
     public var isGPUServer: Bool { hasNvidiaSMI && !gpus.isEmpty }
+
+    var meanUtilization: Double? {
+        let values = gpus.compactMap(\.measuredUtilization)
+        return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
+    }
 }
 
 /// Decides whether a GPU counts as "in use". See PRD §4.
@@ -270,10 +279,16 @@ public struct BusyPolicy: Codable, Hashable, Sendable {
     }
 
     public func isBusy(_ gpu: GPUStat) -> Bool {
-        gpu.utilization >= utilizationThreshold || gpu.memoryUsedMiB >= memoryThresholdMiB
+        gpu.requiresReset != true && (gpu.utilization >= utilizationThreshold || gpu.memoryUsedMiB >= memoryThresholdMiB)
     }
 
     public func busyCount(_ snapshot: ServerSnapshot) -> Int {
         snapshot.gpus.filter(isBusy).count
+    }
+
+    public func activity(_ snapshot: ServerSnapshot) -> ServerActivity {
+        guard snapshot.isGPUServer else { return .cpuOnly }
+        if snapshot.gpus.contains(where: isBusy) { return .busy }
+        return snapshot.gpus.contains { $0.requiresReset == true } ? .degraded : .idle
     }
 }

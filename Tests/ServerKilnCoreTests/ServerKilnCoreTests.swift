@@ -198,6 +198,29 @@ final class SnapshotParserTests: XCTestCase {
         XCTAssertNil(na?.powerDraw)
     }
 
+    func testResetRequiredIsNeitherIdleNorBusy() throws {
+        var snap = SnapshotParser.parse("""
+        @@GPU
+        0, GPU-a, NVIDIA A100, [N/A], 1, 81920, [GPU requires reset], [N/A], [N/A]
+        1, GPU-b, NVIDIA A100, 0, 0, 81920, 35, [N/A], [N/A]
+        """)
+        let policy = BusyPolicy()
+        let decoded = try JSONDecoder().decode(ServerSnapshot.self, from: JSONEncoder().encode(snap))
+        XCTAssertEqual(decoded.gpus[0].requiresReset, true)
+        XCTAssertEqual(decoded.gpus[0].memoryTotalMiB, 81920)
+        XCTAssertEqual(decoded.gpus[1].requiresReset, false)
+        XCTAssertNil(decoded.gpuError)
+        XCTAssertEqual(policy.activity(decoded), .degraded)
+        snap.gpus[0].memoryUsedMiB = 4096
+        XCTAssertEqual(policy.busyCount(snap), 0)
+        snap.gpus[1].utilization = 74
+        XCTAssertEqual(policy.busyCount(snap), 1)
+        XCTAssertEqual(policy.activity(snap), .busy)
+        let points = HistoryPoint.points(from: snap, at: Date())
+        XCTAssertEqual(points[0].utilization, 74)
+        XCTAssertNil(points[1].utilization)
+    }
+
     func testContainerFallbackWhenAppsHidden() {
         let out = """
         @@HOST
@@ -262,6 +285,61 @@ final class SSHConfigParserTests: XCTestCase {
     }
 }
 
+final class GPUResetTrackerTests: XCTestCase {
+    private let server = ServerConfig(name: "lab", target: "lab.example.com")
+    private let fault = "[N/A], 1, 81920, [GPU requires reset]"
+    private let healthy = "0, 1, 81920, 32"
+
+    private func sample(_ rows: String...) -> ServerSnapshot {
+        SnapshotParser.parse("@@GPU\n" + rows.joined(separator: "\n"))
+    }
+
+    func testStartupBatchesOnceAndTracksUUIDsWhileBusy() {
+        var tracker = GPUResetTracker()
+        let first = sample("3, GPU-a, A100, \(fault)", "0, GPU-b, A100, \(fault)", "2, GPU-c, A100, 80, 4000, 81920, 50")
+        XCTAssertEqual(tracker.observe(server, first)?.failed, [0, 3])
+        XCTAssertNil(tracker.observe(server, first))
+        let reordered = sample("0, GPU-a, A100, \(fault)", "3, GPU-b, A100, \(fault)", "2, GPU-c, A100, 80, 4000, 81920, 50")
+        XCTAssertNil(tracker.observe(server, reordered))
+        let next = sample("0, GPU-a, A100, \(healthy)", "3, GPU-b, A100, \(fault)", "2, GPU-c, A100, 80, 4000, 81920, 50",
+                          "1, GPU-d, A100, \(fault)")
+        let change = tracker.observe(server, next)
+        XCTAssertEqual(change?.recovered, [0])
+        XCTAssertEqual(change?.failed, [1])
+        XCTAssertNil(tracker.observe(server, next))
+    }
+
+    func testRecoveryNeedsSameCardAndReadableMetrics() {
+        var tracker = GPUResetTracker()
+        let normal = sample("0, GPU-a, A100, \(healthy)")
+        let broken = sample("0, GPU-a, A100, \(fault)")
+        XCTAssertNil(tracker.observe(server, normal))
+        XCTAssertEqual(tracker.observe(server, broken)?.failed, [0])
+        XCTAssertNil(tracker.observe(server, sample("nvidia-smi failed")))
+        XCTAssertNil(tracker.observe(server, sample("0, GPU-b, A100, \(healthy)")))
+        XCTAssertNil(tracker.observe(server, sample("0, GPU-a, A100, [N/A], 1, 81920, [N/A]")))
+        XCTAssertNil(tracker.observe(server, broken))
+        XCTAssertEqual(tracker.observe(server, normal)?.recovered, [0])
+        XCTAssertNil(tracker.observe(server, normal))
+        XCTAssertEqual(tracker.observe(server, broken)?.failed, [0])
+    }
+
+    func testMuteAndDisabledAlertsDoNotReplayAcrossServers() {
+        var tracker = GPUResetTracker()
+        let broken = sample("0, GPU-a, A100, \(fault)")
+        var muted = server
+        muted.muted = true
+        XCTAssertNil(tracker.observe(muted, broken))
+        XCTAssertNil(tracker.observe(server, broken))
+        let other = ServerConfig(name: "other", target: "other.example.com")
+        XCTAssertEqual(tracker.observe(other, broken)?.failed, [0])
+        XCTAssertNil(tracker.observe(other, sample("0, GPU-a, A100, \(healthy)"), notify: false))
+        XCTAssertNil(tracker.observe(other, sample("0, GPU-a, A100, \(healthy)")))
+        tracker.forget(server.id)
+        XCTAssertEqual(tracker.observe(server, broken)?.failed, [0])
+    }
+}
+
 final class TransitionTrackerTests: XCTestCase {
     func testDebounce() {
         var t = TransitionTracker(requiredStreak: 2)
@@ -285,6 +363,22 @@ final class FormatTests: XCTestCase {
 }
 
 final class HistoryStoreTests: XCTestCase {
+    func testResetDoesNotRecordZeroUtilization() async {
+        let store = HistoryStore(path: ":memory:")
+        let id = UUID()
+        let snap = SnapshotParser.parse("""
+        @@GPU
+        0, GPU-a, NVIDIA A100, [N/A], 1, 81920, [GPU requires reset], [N/A], [N/A]
+        """)
+        await store.record(server: id, snapshot: snap)
+        for perGPU in [false, true] {
+            let points = await store.query(server: id, since: .distantPast, bucket: 60, perGPU: perGPU)
+            XCTAssertEqual(points.count, 1)
+            XCTAssertNil(points.first?.utilization)
+            XCTAssertEqual(points.first?.memoryUsedMiB, 1)
+        }
+    }
+
     func testRecordQueryAndPrune() async {
         let path = NSTemporaryDirectory() + "serverkiln-test-\(UUID().uuidString).sqlite"
         defer { try? FileManager.default.removeItem(atPath: path) }
