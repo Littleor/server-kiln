@@ -13,7 +13,7 @@ let package = Package(
         .library(name: "ServerKilnUI", targets: ["ServerKilnUI"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.10.1"),
+        .package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.11.1"),
         // Vendored with RSA host key support, see Vendor/patch-nio-ssh.py.
         .package(path: "Vendor/swift-nio-ssh"),
         .package(url: "https://github.com/apple/swift-nio", from: "2.65.0"),
